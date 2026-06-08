@@ -1,31 +1,36 @@
 ﻿# Lixeira Inteligente com IA
 
-Projeto de uma lixeira automática que usa a câmera do computador para reconhecer gestos com a mão e abrir a tampa do lixo na posição correta, sem precisar tocar nela.
+Projeto de uma lixeira automatica que usa a camera do celular para reconhecer gestos e abrir a tampa do lixo na posicao correta, sem precisar tocar nela.
+
+O sistema funciona totalmente sem computador: o ESP32 cria sua propria rede Wi-Fi e serve o app web para o celular.
 
 ---
 
 ## Como funciona
 
-1. A câmera captura imagens em tempo real
-2. Um modelo de inteligência artificial identifica o gesto mostrado
-3. O computador envia um comando para o Arduino via cabo USB
-4. O Arduino move o motor (servo) que abre ou fecha a tampa da lixeira
+1. O celular conecta na rede Wi-Fi criada pelo ESP32
+2. O browser abre o app em `http://192.168.4.1`
+3. O usuario seleciona os arquivos do modelo de IA no celular
+4. A camera do celular captura imagens em tempo real
+5. O modelo de IA (TensorFlow.js) identifica o gesto diretamente no celular
+6. O app envia um comando HTTP para o ESP32
+7. O ESP32 move o servo motor que abre ou fecha a tampa
 
 ```
-Câmera → Python (IA) → Arduino (USB) → Servo Motor → Tampa
+Camera (celular) → TF.js (browser) → Wi-Fi → ESP32 → Servo Motor → Tampa
 ```
 
 ---
 
 ## Gestos reconhecidos
 
-| Gesto | Posição da tampa |
+| Gesto | Posicao da tampa |
 |-------|-----------------|
-| Mão apontando para a **direita** | Fechada (0°) |
-| Mão apontando para **cima** | Meio aberta (90°) |
-| Mão apontando para a **esquerda** | Totalmente aberta (180°) |
+| **direita** | Fechada (0 graus) |
+| **acima** | Meio aberta (90 graus) |
+| **esquerda** | Totalmente aberta (180 graus) |
 
-> A detecção só é ativada quando a IA tem mais de **75% de certeza** sobre o gesto.
+> A deteccao so e ativada quando a IA tem mais de **75% de certeza**.
 
 ---
 
@@ -33,13 +38,21 @@ Câmera → Python (IA) → Arduino (USB) → Servo Motor → Tampa
 
 ```
 lixeira_ia/
-├── detector.py              # Script principal (câmera + IA + Arduino)
-├── teste_camera.py          # Script de teste (só câmera + IA, sem Arduino)
-├── converted_keras/
-│   ├── keras_model.h5       # Modelo de IA treinado (Teachable Machine)
-│   └── labels.txt           # Nomes das classes detectáveis
-└── arduino/
-    └── lixeira.ino          # Código do Arduino (controle do servo motor)
+├── esp32/
+│   └── lixeira_esp32/
+│       ├── lixeira_esp32.ino    # Firmware do ESP32 (Wi-Fi AP + servo + servidor HTTP)
+│       └── data/                # Arquivos enviados para o SPIFFS do ESP32
+│           ├── index.html       # App web (TF.js + camera + envio de comandos)
+│           └── libs/
+│               └── tf.min.js    # TensorFlow.js (servido pelo ESP32)
+└── web_app/                     # Copia local do app (para desenvolvimento/teste no PC)
+    ├── index.html
+    ├── libs/
+    │   └── teachablemachine-image.min.js
+    └── modelo/                  # Modelo TF.js exportado do Teachable Machine
+        ├── model.json
+        ├── weights.bin
+        └── metadata.json
 ```
 
 ---
@@ -47,37 +60,83 @@ lixeira_ia/
 ## Requisitos
 
 ### Hardware
-- Arduino (Uno, Nano ou similar)
+- ESP32 DOIT DevKit V1
 - Servo motor
-- Webcam
-- Cabo USB
+- Cabo USB (para programar o ESP32)
+- Celular Android com Chrome
 
-### Conexão do servo no Arduino
-- Fio de sinal (laranja/amarelo) → **pino digital 9**
-- Fio de alimentação (vermelho) → **5V**
-- Fio terra (marrom/preto) → **GND**
+### Conexao do servo no ESP32
+- Fio de sinal (laranja/amarelo) -> **GPIO 13**
+- Fio de alimentacao (vermelho) -> **VIN (5V)**
+- Fio terra (marrom/preto) -> **GND**
 
-### Software
-- Python 3.10
-- Bibliotecas Python (instalar com o comando abaixo):
-
-```bash
-pip install opencv-python numpy pyserial tensorflow tf-keras
-```
+### Software (para programar o ESP32)
+- Arduino IDE 1.8+
+- Pacote de placas: **esp32 by Espressif Systems**
+  - URL: `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
+- Biblioteca: **ESP32Servo by Kevin Harrington**
+- Plugin: **ESP32 Sketch Data Upload** (para enviar a pasta `data/` via SPIFFS)
 
 ---
 
-## Como executar
+## Como gravar o ESP32
 
-### 1. Carregar o código no Arduino
-- Abra o arquivo `arduino/lixeira.ino` na IDE do Arduino
-- Selecione a porta correta (ex.: `COM9`) e a placa utilizada
+### Configuracoes do Arduino IDE
+| Parametro | Valor |
+|-----------|-------|
+| Placa | DOIT ESP32 DEVKIT V1 |
+| Partition Scheme | Default 4MB with spiffs |
+| Upload Speed | 921600 |
+
+### 1. Gravar o firmware
+- Abra `esp32/lixeira_esp32/lixeira_esp32.ino` no Arduino IDE
+- Selecione a porta COM correta
 - Clique em **Carregar**
 
-### 2. Ajustar a porta serial no Python
-Abra o arquivo `detector.py` e altere a linha:
-```python
-port = 'COM9'  # Substitua pelo número da sua porta
+### 2. Gravar os arquivos SPIFFS
+- Ferramentas -> **ESP32 Sketch Data Upload**
+- Isso envia `data/index.html` e `data/libs/tf.min.js` para a flash do ESP32
+
+---
+
+## Como usar
+
+### Configuracao unica no celular (1x por celular)
+Ativar camera em HTTP no Chrome:
+1. Abra `chrome://flags`
+2. Busque `insecure origin`
+3. Ative **"Insecure origins treated as secure"**
+4. Adicione `http://192.168.4.1` e clique em **Relaunch**
+
+Copiar o modelo para o celular via USB:
+```
+web_app/modelo/ -> /Download/modelo_lixeira/
+```
+
+### Uso diario
+1. Ligue o ESP32
+2. Conecte o celular na rede Wi-Fi **Lixeira_IA** (senha: `lixeira123`)
+3. Abra o Chrome e acesse `http://192.168.4.1`
+4. Clique em **Selecionar arquivos do modelo** e selecione os 3 arquivos da pasta do modelo
+5. Clique em **Iniciar camera**
+
+---
+
+## Trocar o modelo de IA
+
+1. Treine um novo modelo no [Teachable Machine](https://teachablemachine.withgoogle.com/) (Image Project)
+2. Exporte como **TensorFlow.js**
+3. Substitua os arquivos em `web_app/modelo/`
+4. Atualize o mapeamento `LABEL_CMD` no `esp32/lixeira_esp32/data/index.html`:
+   ```js
+   const LABEL_CMD = {
+     "novo_label_1": 1,  // servo 0 graus
+     "novo_label_2": 2,  // servo 90 graus
+     "novo_label_3": 3,  // servo 180 graus
+   };
+   ```
+5. Re-execute o **ESP32 Sketch Data Upload**
+6. Copie os novos arquivos do modelo para o celular
 ```
 Para descobrir a porta: no Windows, abra o **Gerenciador de Dispositivos** e procure por "Portas (COM e LPT)".
 

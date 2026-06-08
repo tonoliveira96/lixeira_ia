@@ -1,3 +1,0 @@
-0 direita
-1 acima
-2 esquerda

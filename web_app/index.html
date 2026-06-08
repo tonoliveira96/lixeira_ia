@@ -1,0 +1,307 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no"
+    />
+    <title>Lixeira IA</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: Arial, sans-serif;
+        background: #111;
+        color: #fff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        padding: 16px;
+      }
+
+      h1 {
+        font-size: 1.4rem;
+        margin-bottom: 12px;
+        letter-spacing: 1px;
+      }
+
+      #camera-wrapper {
+        position: relative;
+        width: 100%;
+        max-width: 400px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #000;
+      }
+
+      #webcam-canvas {
+        width: 100%;
+        display: block;
+      }
+
+      #label-overlay {
+        position: absolute;
+        bottom: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0, 0, 0, 0.65);
+        padding: 6px 16px;
+        border-radius: 20px;
+        font-size: 1.1rem;
+        font-weight: bold;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+
+      #status-bar {
+        width: 100%;
+        max-width: 400px;
+        margin-top: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .badge {
+        padding: 5px 12px;
+        border-radius: 20px;
+        font-size: 0.8rem;
+        font-weight: bold;
+      }
+
+      #esp-status {
+        background: #333;
+      }
+      #esp-status.ok {
+        background: #1a7a1a;
+      }
+      #esp-status.err {
+        background: #7a1a1a;
+      }
+
+      #confidence-bar-wrapper {
+        flex: 1;
+        background: #333;
+        border-radius: 20px;
+        height: 20px;
+        overflow: hidden;
+      }
+
+      #confidence-bar {
+        height: 100%;
+        width: 0%;
+        background: #4caf50;
+        border-radius: 20px;
+        transition: width 0.2s;
+      }
+
+      #confidence-text {
+        font-size: 0.75rem;
+        min-width: 40px;
+        text-align: right;
+        color: #aaa;
+      }
+
+      #log {
+        width: 100%;
+        max-width: 400px;
+        margin-top: 14px;
+        background: #1a1a1a;
+        border-radius: 8px;
+        padding: 10px;
+        font-size: 0.75rem;
+        color: #aaa;
+        max-height: 120px;
+        overflow-y: auto;
+      }
+
+      #start-btn {
+        margin-top: 16px;
+        padding: 12px 32px;
+        font-size: 1rem;
+        border: none;
+        border-radius: 8px;
+        background: #4caf50;
+        color: #fff;
+        cursor: pointer;
+      }
+
+      #start-btn:disabled {
+        background: #555;
+        cursor: default;
+      }
+
+      #loading-msg {
+        margin-top: 12px;
+        font-size: 0.85rem;
+        color: #aaa;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Lixeira IA</h1>
+
+    <div id="camera-wrapper">
+      <canvas id="webcam-canvas"></canvas>
+      <div id="label-overlay">—</div>
+    </div>
+
+    <div id="status-bar">
+      <span id="esp-status" class="badge">ESP32: ?</span>
+      <div id="confidence-bar-wrapper">
+        <div id="confidence-bar"></div>
+      </div>
+      <span id="confidence-text">0%</span>
+    </div>
+
+    <button id="start-btn">Iniciar câmera</button>
+    <p id="loading-msg"></p>
+    <div id="log"></div>
+
+    <!-- Biblioteca local — copiar de: libs/teachablemachine-image.min.js -->
+    <script src="libs/teachablemachine-image.min.js"></script>
+
+    <script>
+      // =====================================================================
+      // === CONFIG — alterar aqui ao trocar o modelo ========================
+      // =====================================================================
+      const ESP32_URL = 'http://192.168.4.1';
+      const THRESHOLD = 0.75; // confiança mínima (75%)
+      const MODEL_URL = 'modelo/model.json';
+      const META_URL = 'modelo/metadata.json';
+
+      // Mapeamento: label (exato, conforme labels do modelo) → valor do /cmd?v=X
+      const LABEL_CMD = {
+        direita: 1, // servo 0°   — fechado
+        acima: 2, // servo 90°  — meio aberto
+        esquerda: 3, // servo 180° — aberto
+      };
+      // =====================================================================
+
+      const startBtn = document.getElementById('start-btn');
+      const loadingMsg = document.getElementById('loading-msg');
+      const labelOverlay = document.getElementById('label-overlay');
+      const espStatus = document.getElementById('esp-status');
+      const confidenceBar = document.getElementById('confidence-bar');
+      const confidenceText = document.getElementById('confidence-text');
+      const logDiv = document.getElementById('log');
+      const canvas = document.getElementById('webcam-canvas');
+      const ctx = canvas.getContext('2d');
+
+      let model = null;
+      let webcam = null;
+      let lastLabel = null;
+      let running = false;
+
+      function log(msg) {
+        const line = document.createElement('div');
+        line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logDiv.prepend(line);
+        if (logDiv.children.length > 30) logDiv.lastChild.remove();
+      }
+
+      function setEspStatus(ok) {
+        espStatus.textContent = ok ? 'ESP32: OK' : 'ESP32: offline';
+        espStatus.className = 'badge ' + (ok ? 'ok' : 'err');
+      }
+
+      async function sendCmd(cmd) {
+        try {
+          const res = await fetch(`${ESP32_URL}/cmd?v=${cmd}`, {
+            signal: AbortSignal.timeout(2000),
+          });
+          const data = await res.json();
+          setEspStatus(data.ok === true);
+          log(`CMD ${cmd} → servo ${data.pos}°`);
+        } catch {
+          setEspStatus(false);
+          log(`CMD ${cmd} → ESP32 sem resposta`);
+        }
+      }
+
+      async function predict() {
+        if (!running) return;
+
+        webcam.update();
+        canvas.width = webcam.canvas.width;
+        canvas.height = webcam.canvas.height;
+        ctx.drawImage(webcam.canvas, 0, 0);
+
+        const predictions = await model.predict(webcam.canvas);
+        let best = predictions.reduce((a, b) =>
+          a.probability > b.probability ? a : b,
+        );
+
+        const pct = Math.round(best.probability * 100);
+        confidenceBar.style.width = pct + '%';
+        confidenceText.textContent = pct + '%';
+
+        if (best.probability >= THRESHOLD) {
+          labelOverlay.textContent = `${best.className} (${pct}%)`;
+          confidenceBar.style.background = '#4caf50';
+
+          if (best.className !== lastLabel) {
+            lastLabel = best.className;
+            const cmd = LABEL_CMD[best.className.toLowerCase()];
+            if (cmd !== undefined) {
+              await sendCmd(cmd);
+            } else {
+              log(`Label "${best.className}" sem mapeamento no CONFIG`);
+            }
+          }
+        } else {
+          labelOverlay.textContent = `—`;
+          confidenceBar.style.background = '#888';
+          lastLabel = null;
+        }
+
+        requestAnimationFrame(predict);
+      }
+
+      startBtn.addEventListener('click', async () => {
+        startBtn.disabled = true;
+        loadingMsg.textContent = 'Carregando modelo...';
+        log('Carregando modelo TF.js...');
+
+        try {
+          model = await tmImage.load(MODEL_URL, META_URL);
+          log('Modelo carregado.');
+        } catch (e) {
+          loadingMsg.textContent =
+            'Erro ao carregar modelo. Verifique a pasta modelo/.';
+          log('ERRO ao carregar modelo: ' + e.message);
+          startBtn.disabled = false;
+          return;
+        }
+
+        loadingMsg.textContent = 'Abrindo câmera...';
+        log('Inicializando câmera...');
+
+        try {
+          const flip = false;
+          webcam = new tmImage.Webcam(400, 400, flip);
+          await webcam.setup({ facingMode: 'environment' });
+          await webcam.play();
+          log('Câmera pronta.');
+        } catch (e) {
+          loadingMsg.textContent = 'Erro ao acessar câmera.';
+          log('ERRO câmera: ' + e.message);
+          startBtn.disabled = false;
+          return;
+        }
+
+        loadingMsg.textContent = '';
+        running = true;
+        log('Inferência iniciada.');
+        requestAnimationFrame(predict);
+      });
+    </script>
+  </body>
+</html>

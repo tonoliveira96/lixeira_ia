@@ -1,0 +1,447 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no"
+    />
+    <title>Lixeira IA</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: Arial, sans-serif;
+        background: #111;
+        color: #fff;
+        min-height: 100vh;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      h1 {
+        font-size: 1.3rem;
+        letter-spacing: 1px;
+        margin-top: 4px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #1e1e1e;
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      .card h2 {
+        font-size: 0.85rem;
+        color: #888;
+        margin-bottom: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+      }
+
+      .alert {
+        background: #221800;
+        border-left: 4px solid #f90;
+      }
+      .alert p {
+        font-size: 0.82rem;
+        line-height: 1.7;
+        color: #ccc;
+      }
+      .alert b {
+        color: #f90;
+      }
+      .alert code {
+        background: #333;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.78rem;
+      }
+
+      .step {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin: 4px 0;
+        font-size: 0.82rem;
+        color: #bbb;
+      }
+      .step-num {
+        background: #444;
+        border-radius: 50%;
+        min-width: 20px;
+        height: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.7rem;
+        font-weight: bold;
+        flex-shrink: 0;
+      }
+
+      #file-input {
+        display: none;
+      }
+      .btn {
+        width: 100%;
+        padding: 12px;
+        font-size: 0.95rem;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: bold;
+      }
+      .btn-outline {
+        background: #1a2e1a;
+        color: #4caf50;
+        border: 1px solid #4caf50;
+      }
+      .btn-green {
+        background: #4caf50;
+        color: #fff;
+      }
+      .btn:disabled {
+        background: #2a2a2a;
+        color: #555;
+        border-color: #333;
+        cursor: default;
+      }
+
+      #files-status {
+        margin-top: 8px;
+        font-size: 0.8rem;
+        color: #666;
+        text-align: center;
+      }
+
+      video {
+        width: 100%;
+        max-width: 420px;
+        border-radius: 12px;
+        background: #000;
+        display: none;
+      }
+
+      #result-card {
+        display: none;
+      }
+      #label-text {
+        font-size: 1.6rem;
+        font-weight: bold;
+        text-align: center;
+        padding: 6px 0;
+      }
+      .bar-wrap {
+        background: #333;
+        border-radius: 20px;
+        height: 22px;
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      #conf-bar {
+        height: 100%;
+        width: 0;
+        background: #4caf50;
+        border-radius: 20px;
+        transition: width 0.15s;
+      }
+      #status-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+        font-size: 0.78rem;
+      }
+      #esp-badge {
+        padding: 3px 12px;
+        border-radius: 12px;
+        background: #333;
+        font-weight: bold;
+      }
+      #esp-badge.ok {
+        background: #1a3a1a;
+        color: #4caf50;
+      }
+      #esp-badge.err {
+        background: #3a1a1a;
+        color: #f55;
+      }
+
+      #log {
+        width: 100%;
+        max-width: 420px;
+        background: #181818;
+        border-radius: 8px;
+        padding: 10px;
+        font-size: 0.7rem;
+        color: #555;
+        max-height: 90px;
+        overflow-y: auto;
+      }
+      #loading-msg {
+        font-size: 0.82rem;
+        color: #888;
+        min-height: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🗑 Lixeira IA</h1>
+
+    <!-- Aviso Chrome flag -->
+    <div class="card alert">
+      <h2>⚠ Configuração obrigatória (1x por celular)</h2>
+      <p>A câmera só funciona em conexões seguras. Ative no Chrome:</p>
+      <br />
+      <div class="step">
+        <span class="step-num">1</span
+        ><span>Abra <code>chrome://flags</code></span>
+      </div>
+      <div class="step">
+        <span class="step-num">2</span
+        ><span>Busque <code>insecure origin</code></span>
+      </div>
+      <div class="step">
+        <span class="step-num">3</span
+        ><span>Ative <b>"Insecure origins treated as secure"</b></span>
+      </div>
+      <div class="step">
+        <span class="step-num">4</span
+        ><span
+          >Adicione <code>http://192.168.4.1</code> → clique
+          <b>Relaunch</b></span
+        >
+      </div>
+    </div>
+
+    <!-- Seletor de modelo -->
+    <div class="card">
+      <h2>Modelo de IA</h2>
+      <input type="file" id="file-input" multiple accept=".json,.bin" />
+      <button
+        class="btn btn-outline"
+        onclick="document.getElementById('file-input').click()"
+      >
+        📂 Selecionar arquivos do modelo
+      </button>
+      <p id="files-status">
+        Selecione: model.json · weights.bin · metadata.json
+      </p>
+    </div>
+
+    <!-- Iniciar -->
+    <button class="btn btn-green" id="start-btn" disabled>
+      Iniciar câmera
+    </button>
+    <p id="loading-msg"></p>
+
+    <!-- Camera -->
+    <video id="video" autoplay playsinline muted></video>
+
+    <!-- Resultado -->
+    <div class="card" id="result-card">
+      <div id="label-text">—</div>
+      <div class="bar-wrap"><div id="conf-bar"></div></div>
+      <div id="status-row">
+        <span id="esp-badge">ESP32: ?</span>
+        <span id="conf-text">0%</span>
+      </div>
+    </div>
+
+    <!-- Log -->
+    <div id="log"></div>
+
+    <!-- TF.js servido pelo SPIFFS do ESP32 -->
+    <script src="/libs/tf.min.js"></script>
+
+    <script>
+      // =====================================================================
+      // CONFIG — atualizar aqui ao trocar o modelo
+      // =====================================================================
+      const THRESHOLD = 0.75;
+      const LABEL_CMD = {
+        direita: 1, // servo 0°   — fechado
+        acima: 2, // servo 90°  — meio aberto
+        esquerda: 3, // servo 180° — aberto
+      };
+      // =====================================================================
+
+      const fileInput = document.getElementById('file-input');
+      const filesStatus = document.getElementById('files-status');
+      const startBtn = document.getElementById('start-btn');
+      const loadingMsg = document.getElementById('loading-msg');
+      const video = document.getElementById('video');
+      const resultCard = document.getElementById('result-card');
+      const labelText = document.getElementById('label-text');
+      const confBar = document.getElementById('conf-bar');
+      const confText = document.getElementById('conf-text');
+      const espBadge = document.getElementById('esp-badge');
+      const logDiv = document.getElementById('log');
+
+      let model = null;
+      let labels = [];
+      let lastLabel = null;
+      let running = false;
+
+      // Canvas offscreen para resize 224x224
+      const offscreen = document.createElement('canvas');
+      offscreen.width = offscreen.height = 224;
+      const offCtx = offscreen.getContext('2d');
+
+      function log(msg) {
+        const d = document.createElement('div');
+        d.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logDiv.prepend(d);
+        if (logDiv.children.length > 40) logDiv.lastChild.remove();
+      }
+
+      function setEsp(ok) {
+        espBadge.textContent = ok ? 'ESP32: OK' : 'ESP32: offline';
+        espBadge.className = ok ? 'ok' : 'err';
+      }
+
+      // ---- Validação dos arquivos selecionados ----
+      const REQUIRED = ['model.json', 'weights.bin', 'metadata.json'];
+
+      fileInput.addEventListener('change', () => {
+        const names = Array.from(fileInput.files).map((f) => f.name);
+        const missing = REQUIRED.filter((n) => !names.includes(n));
+        if (missing.length === 0) {
+          filesStatus.textContent = '✓ Arquivos prontos';
+          filesStatus.style.color = '#4caf50';
+          startBtn.disabled = false;
+        } else {
+          filesStatus.textContent = 'Faltam: ' + missing.join(', ');
+          filesStatus.style.color = '#f90';
+          startBtn.disabled = true;
+        }
+      });
+
+      // ---- Iniciar ----
+      startBtn.addEventListener('click', async () => {
+        startBtn.disabled = true;
+        loadingMsg.textContent = 'Carregando modelo...';
+        log('Carregando modelo TF.js via arquivo local...');
+
+        try {
+          const fileMap = Object.fromEntries(
+            Array.from(fileInput.files).map((f) => [f.name, f]),
+          );
+
+          // Lê labels do metadata
+          const meta = JSON.parse(await fileMap['metadata.json'].text());
+          labels = meta.labels;
+          log('Labels: ' + labels.join(', '));
+
+          // Carrega modelo direto dos arquivos (sem servidor)
+          model = await tf.loadLayersModel(
+            tf.io.browserFiles([fileMap['model.json'], fileMap['weights.bin']]),
+          );
+          log('Modelo carregado OK.');
+        } catch (e) {
+          loadingMsg.textContent =
+            'Erro ao carregar modelo. Verifique os arquivos.';
+          log('ERRO modelo: ' + e.message);
+          startBtn.disabled = false;
+          return;
+        }
+
+        loadingMsg.textContent = 'Abrindo câmera...';
+        log('Inicializando câmera...');
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: 'environment',
+              width: { ideal: 640 },
+              height: { ideal: 640 },
+            },
+          });
+          video.srcObject = stream;
+          await new Promise((r) => {
+            video.onloadedmetadata = r;
+          });
+          video.style.display = 'block';
+          log('Câmera pronta.');
+        } catch (e) {
+          loadingMsg.textContent =
+            'Erro na câmera. Verifique a flag do Chrome (passo acima).';
+          log('ERRO câmera: ' + e.message);
+          startBtn.disabled = false;
+          return;
+        }
+
+        resultCard.style.display = 'block';
+        loadingMsg.textContent = '';
+        running = true;
+        log('Inferência iniciada.');
+        requestAnimationFrame(inferLoop);
+      });
+
+      // ---- Loop de inferência ----
+      async function inferLoop() {
+        if (!running) return;
+
+        offCtx.drawImage(video, 0, 0, 224, 224);
+
+        const input = tf.tidy(() =>
+          tf.browser
+            .fromPixels(offscreen)
+            .toFloat()
+            .div(127.5)
+            .sub(1)
+            .expandDims(0),
+        );
+        const outputTensor = model.predict(input);
+        const preds = Array.from(await outputTensor.data());
+        tf.dispose([input, outputTensor]);
+
+        const maxIdx = preds.indexOf(Math.max(...preds));
+        const conf = preds[maxIdx];
+        const label = labels[maxIdx];
+        const pct = Math.round(conf * 100);
+
+        confBar.style.width = pct + '%';
+        confText.textContent = pct + '%';
+
+        if (conf >= THRESHOLD) {
+          labelText.textContent = label + ' (' + pct + '%)';
+          confBar.style.background = '#4caf50';
+          if (label !== lastLabel) {
+            lastLabel = label;
+            const cmd = LABEL_CMD[label.toLowerCase()];
+            if (cmd !== undefined) sendCmd(cmd);
+          }
+        } else {
+          labelText.textContent = '—';
+          confBar.style.background = '#555';
+          lastLabel = null;
+        }
+
+        requestAnimationFrame(inferLoop);
+      }
+
+      // ---- Envio do comando ao ESP32 (fire and forget) ----
+      async function sendCmd(cmd) {
+        log('→ CMD ' + cmd + '...');
+        try {
+          const res = await fetch('/cmd?v=' + cmd, {
+            signal: AbortSignal.timeout(2000),
+          });
+          const data = await res.json();
+          setEsp(data.ok === true);
+          log('CMD ' + cmd + ' → servo ' + data.pos + '°');
+        } catch {
+          setEsp(false);
+          log('CMD ' + cmd + ' → ESP32 sem resposta');
+        }
+      }
+    </script>
+  </body>
+</html>
